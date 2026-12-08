@@ -65,7 +65,16 @@
     '.kt-filter-toggle{position:absolute;left:12px;top:56px;z-index:4;display:flex;align-items:center;gap:8px;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:8px 12px;font:600 13px/1 Poppins,sans-serif;box-shadow:0 2px 6px rgba(16,39,34,.12);cursor:pointer;white-space:nowrap;user-select:none}',
     '.kt-filter-toggle input{margin:0;width:15px;height:15px;accent-color:#215f51;cursor:pointer}',
     '.kt-map-out{display:none!important}',
-    '[data-map="panel"]{position:relative}[data-map="panel"] [data-map="canvas"]{width:100%;height:100%}',
+    '[data-map="panel"] [data-map="canvas"]{width:100%;height:100%}',
+    /* zoomknoppen in EasyRent-stijl, onder de vergrootknop rechtsboven */
+    '[data-map="panel"] .maplibregl-ctrl-top-right{top:52px;right:2px}',
+    '[data-map="panel"] .maplibregl-ctrl-group{border-radius:12px;border:1px solid #e2ece8;box-shadow:0 2px 6px rgba(16,39,34,.12);overflow:hidden;background:#fff}',
+    '[data-map="panel"] .maplibregl-ctrl-group button{width:40px;height:40px}',
+    '[data-map="panel"] .maplibregl-ctrl-group button+button{border-top:1px solid #e2ece8}',
+    '[data-map="panel"] .maplibregl-ctrl-group button:not(:disabled):hover{background-color:#eef6f2}',
+    '[data-map="panel"] .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2716%27 height=%2716%27 fill=%27none%27 stroke=%27%23102722%27 stroke-width=%271.8%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M8 3v10M3 8h10%27/%3E%3C/svg%3E")!important;background-size:16px}',
+    '[data-map="panel"] .maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2716%27 height=%2716%27 fill=%27none%27 stroke=%27%23102722%27 stroke-width=%271.8%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M3 8h10%27/%3E%3C/svg%3E")!important;background-size:16px}',
+    '[data-map="expand"] svg{display:block;width:18px;height:18px}',
     '.kt-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;font:400 14px/1.4 "Open Sans",sans-serif;color:#215f51}',
     '.kt-filter-bar b{font:600 14px Poppins,sans-serif;color:#102722}',
     '.kt-filter-bar button,.kt-filter-empty button{background:none;border:0;padding:0;color:#2979ff;font:600 14px Poppins,sans-serif;cursor:pointer;text-decoration:underline}',
@@ -370,6 +379,8 @@
       listWrap.parentNode.insertBefore(fBar, listWrap); listWrap.parentNode.insertBefore(fEmpty, listWrap);
       fBar.addEventListener('click', function (e) { if (e.target.tagName === 'BUTTON') showAll(); });
       fEmpty.querySelector('button').addEventListener('click', showAll);
+      // Vinkje 'Lijst bijwerken met kaart' alleen als de pagina daarom vraagt: data-map-filter-toggle="on".
+      if (A('filter-toggle', 'off') !== 'on') return;
       fToggle = document.createElement('label'); fToggle.className = 'kt-filter-toggle';
       fToggle.innerHTML = '<input type="checkbox" checked> Lijst bijwerken met kaart';
       fToggle.querySelector('input').addEventListener('change', function (e) { filterOn = e.target.checked; captureBounds(); });
@@ -410,8 +421,14 @@
       var pts = []; if (on.woningen) data.forEach(function (d) { pts.push([d.lng, d.lat]); });
       if (!pts.length) pois.forEach(function (p) { if (on[p.cat]) pts.push([p.lng, p.lat]); });
       if (!pts.length) return;
+      // Startbeeld op de kern: bij 8+ woningen de verste 10% (vanaf het midden) buiten beeld laten.
+      if (pts.length >= 8) {
+        var xs = pts.map(function (p) { return p[0]; }).sort(function (a, b) { return a - b; }), ys = pts.map(function (p) { return p[1]; }).sort(function (a, b) { return a - b; });
+        var mx = xs[xs.length >> 1], my = ys[ys.length >> 1];
+        pts = pts.slice().sort(function (a, b) { return Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(b[0] - mx, b[1] - my); }).slice(0, Math.ceil(pts.length * 0.9));
+      }
       var b = new maplibregl.LngLatBounds(); pts.forEach(function (p) { b.extend(p); });
-      var top = (chipsEl ? chipsEl.offsetHeight : 0) + 50 + ((FILTER && !isOverlay()) ? 44 : 0);
+      var top = (chipsEl ? chipsEl.offsetHeight : 0) + 40;
       map.fitBounds(b, { padding: isOverlay() ? { top: top, bottom: 120, left: 40, right: 50 } : { top: top, bottom: 50, left: 60, right: 70 }, maxZoom: 15, duration: 0 });
     }
     function refresh(doFit) {
@@ -438,7 +455,7 @@
     // ---------- standen: lijst, kaartstand (desktop/tablet), schermvullend (mobiel) ----------
     function setMapMode(v) {
       mapMode = v; W.classList.toggle('kt-map-mode', v);
-      if (expandBtn) expandBtn.textContent = v ? 'Toon lijst' : expandLabel;
+      setExpandIcon();
       toggles.forEach(function (t, i) { t.textContent = v ? 'Toon lijst' : toggleLabels[i]; });
       afterResize(!fBounds);
     }
@@ -446,6 +463,15 @@
       if (!map) { initMap(); return; }
       setTimeout(function () { map.resize(); if (doFit) fit(); render(); placeToggle(); captureBounds(); }, 60);
     }
+    var ICON_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+    var ICON_IN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>';
+    function setExpandIcon() {
+      if (!expandBtn) return;
+      var t = mapMode ? 'Toon lijst' : 'Kaart vergroten';
+      expandBtn.innerHTML = mapMode ? ICON_IN : ICON_OUT;
+      expandBtn.setAttribute('aria-label', t); expandBtn.setAttribute('title', t); expandBtn.setAttribute('role', 'button');
+    }
+    setExpandIcon();
     if (expandBtn) expandBtn.addEventListener('click', function (e) { e.preventDefault(); setMapMode(!mapMode); });
     toggles.forEach(function (t) {
       t.addEventListener('click', function (e) {
