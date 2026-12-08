@@ -298,7 +298,7 @@
         var el = document.createElement('div'), pin = document.createElement('div');
         pin.className = 'kt-pin'; el.appendChild(pin);
         if (g.length === 1) pin.textContent = g[0].label;
-        else { var min = g.reduce(function (a, d) { return (d.price < a.price) ? d : a; }, g[0]); pin.classList.add('is-cluster'); pin.textContent = g.length + ' woningen · vanaf ' + min.label; }
+        else { pin.classList.add('is-cluster'); pin.textContent = g.length + ' woningen'; }
         var mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -5] }).setLngLat([lng, lat]).addTo(map);
         pinRefs.push({ ids: g.map(function (d) { return d.id; }), pin: pin, root: mk.getElement() });
         el.addEventListener('click', function (e) {
