@@ -69,14 +69,15 @@
     '.kt-spider line{stroke:#215f51;stroke-width:1.5;stroke-opacity:.55}',
     '.kt-spider-dot{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:#215f51;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}',
     '.kt-spider-item{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 4px));transition:left .18s ease,top .18s ease}',
-    '.kt-poi{width:32px;height:32px;border-radius:50%;background:#fff;color:var(--c);border:2px solid var(--c);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(16,39,34,.25);cursor:pointer;transition:transform .15s}.kt-poi:hover{transform:scale(1.15)}.kt-poi svg{width:17px;height:17px}',
+    /* voorzieningen op de kaart: neutraal, het icoon zegt wat het is */
+    '.kt-poi{width:32px;height:32px;border-radius:50%;background:#fff;color:#215f51;border:1px solid #d5ddd8;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(16,39,34,.25);cursor:pointer;transition:transform .15s}.kt-poi:hover{transform:scale(1.15)}.kt-poi svg{width:17px;height:17px}',
     '[data-map="chips"]{position:absolute;top:12px;left:12px;right:52px;z-index:4;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}',
     /* 'In de buurt:' pil met icoonknoppen; label verschijnt direct bij hover (desktop) of kort na tikken (mobiel) */
     '.kt-near{pointer-events:auto;display:inline-flex;align-items:center;gap:2px;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:4px 5px 4px 14px;box-shadow:0 2px 6px rgba(16,39,34,.12);font:600 13px/1 Poppins,sans-serif;white-space:nowrap}',
     '.kt-near-label{margin-right:6px}',
     '.kt-ic{position:relative;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;color:#5b6f69;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .15s,color .15s}',
     '.kt-ic svg{width:18px;height:18px}.kt-ic:hover{background:#eef6f2;color:#102722}',
-    '.kt-ic.is-on,.kt-ic.is-on:hover{background:var(--c);color:#fff}',
+    '.kt-ic.is-on,.kt-ic.is-on:hover{background:#102722;color:#fff}',
     '.kt-tip{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#102722;color:#fff;font:600 12px/1 Poppins,sans-serif;padding:7px 9px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s;z-index:2}',
     '.kt-tip:before{content:"";position:absolute;left:50%;top:-4px;width:8px;height:8px;background:inherit;transform:translateX(-50%) rotate(45deg)}',
     '@media (hover:hover){.kt-ic:hover .kt-tip{opacity:1}}.kt-ic:focus-visible .kt-tip,.kt-ic.show-tip .kt-tip{opacity:1}',
@@ -263,7 +264,7 @@
     }
     function poiHtml(p) {
       var c = CATS[p.cat];
-      return '<div class="kt-info"><small style="color:' + c.color + '">' + svgIcon(p.cat) + esc(c.one) + '</small><b>' + esc(p.naam) + '</b>' + esc(p.tekst || '') + '</div>';
+      return '<div class="kt-info"><small>' + svgIcon(p.cat) + esc(c.one) + '</small><b>' + esc(p.naam) + '</b>' + esc(p.tekst || '') + '</div>';
     }
     function closeAll() { if (popup) { popup.remove(); popup = null; } if (sheet) sheet.classList.remove('is-show'); }
     function show(html, lngLat) {
