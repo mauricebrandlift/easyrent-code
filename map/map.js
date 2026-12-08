@@ -1,0 +1,482 @@
+/*!
+ * EasyRent kaart v1
+ * Eén script voor alle kaarten op easyrentsuriname.nl. Elke kaart is een element met
+ * data-map="wrapper"; alle instellingen staan als attributen op die wrapper.
+ *
+ * Wrapper-attributen
+ *   data-map-prijs="auto|nacht|maand"   welk bedrag in het prijslabel (auto: nacht, anders maand)
+ *   data-map-poi="none|all"             voorzieningen standaard aan of uit (chips om te wisselen)
+ *   data-map-chips="on|off"             categorie-chips tonen (standaard on)
+ *   data-map-filter="on|off"            lijst filteren op kaartgebied (standaard off)
+ *   data-map-fuzz="100"                 toon woningen ~N meter verschoven (vast per adres)
+ *   data-map-marge-km="5"               max uitzoomen: Paramaribo + N km rond buitenste punt
+ *   data-map-split="1280"               vanaf deze breedte staat de kaart naast de lijst
+ *   data-map-count="[selector]"         element(en) waarin het aantal zichtbare woningen komt
+ *   data-map-sub=".selector"            element in het item met de subtitel (wijk/district)
+ *
+ * Elementen binnen de wrapper
+ *   [data-map="panel"]    kaartpaneel          [data-map="canvas"]  kaart zelf
+ *   [data-map="chips"]    plek voor chips      [data-map="list-col"] lijstkolom (verborgen in kaartstand)
+ *   [data-map="expand"]   kaart vergroten/terug   [data-map="close"]  terug naar lijst (mobiel)
+ *   [data-map="toggle"]   "Toon op kaart" (mag ook buiten de wrapper staan)
+ *   [data-map-item]       woning: data-id, data-lat, data-lng, data-prijs-nacht, data-prijs-maand,
+ *                         data-naam, optioneel data-img, data-url, data-sub
+ *   [data-map-poi]        voorziening: data-cat, data-lat, data-lng, data-naam, data-tekst
+ *
+ * Werkt samen met Finsweet (items uit de DOM) en eigen filters die items verbergen met
+ * style.display="none" of data-availability/data-bedroom/data-guests-ok="false".
+ */
+(function () {
+  if (window.__ktMapLoaded) return; window.__ktMapLoaded = true;
+
+  var STYLE = 'https://tiles.openfreemap.org/styles/positron';
+  var LIB = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
+  var PARAMARIBO = [[-55.27, 5.75], [-55.10, 5.89]];
+  var CLUSTER_PX = 46, SPREAD_ZOOM = 17;
+  var CATS = {
+    woningen: { label: 'Woningen', one: 'Woning', color: '#2979ff', icon: '🏠' },
+    ziekenhuis: { label: 'Ziekenhuizen', one: 'Ziekenhuis', color: '#e53935', icon: '🏥' },
+    supermarkt: { label: 'Supermarkten', one: 'Supermarkt', color: '#388e3c', icon: '🛒' },
+    mall: { label: 'Malls', one: 'Mall', color: '#8e44ad', icon: '🛍️' },
+    apotheek: { label: 'Apotheken', one: 'Apotheek', color: '#00897b', icon: '💊' },
+    bezienswaardigheid: { label: 'Bezienswaardigheden', one: 'Bezienswaardigheid', color: '#f59e0b', icon: '📍' },
+    bank: { label: 'Banken', one: 'Bank', color: '#455a64', icon: '🏦' },
+    tankstation: { label: 'Tankstations', one: 'Tankstation', color: '#6d4c41', icon: '⛽' }
+  };
+
+  var CSS = [
+    '.kt-pin{position:relative;background:#fff;color:#102722;font:600 13px/1 Poppins,sans-serif;padding:7px 11px;border-radius:999px;border:1px solid rgba(16,39,34,.10);box-shadow:0 2px 6px rgba(16,39,34,.22);white-space:nowrap;cursor:pointer;transition:transform .15s,background-color .15s,color .15s;user-select:none}',
+    '.kt-pin:after{content:"";position:absolute;left:50%;bottom:-4px;width:8px;height:8px;background:inherit;transform:translateX(-50%) rotate(45deg);border-radius:1px}',
+    '.kt-pin:hover,.kt-pin.is-active{background:#2979ff;color:#fff;transform:scale(1.08)}',
+    '.kt-pin.is-cluster{background:#215f51;color:#fff}.kt-pin.is-cluster:hover,.kt-pin.is-cluster.is-active{background:#2979ff}',
+    '.maplibregl-marker.is-front{z-index:5}',
+    '.kt-spider{position:relative;width:0;height:0}.kt-spider svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}',
+    '.kt-spider line{stroke:#215f51;stroke-width:1.5;stroke-opacity:.55}',
+    '.kt-spider-dot{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:#215f51;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}',
+    '.kt-spider-item{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 4px));transition:left .18s ease,top .18s ease}',
+    '.kt-poi{width:30px;height:30px;border-radius:50%;background:#fff;border:2px solid var(--c);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;box-shadow:0 2px 6px rgba(16,39,34,.25);cursor:pointer;transition:transform .15s}.kt-poi:hover{transform:scale(1.15)}',
+    '[data-map="chips"]{position:absolute;top:12px;left:12px;right:52px;z-index:4;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}',
+    '.kt-chip{pointer-events:auto;font:600 13px/1 Poppins,sans-serif;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:8px 12px;display:inline-flex;gap:7px;align-items:center;cursor:pointer;box-shadow:0 2px 6px rgba(16,39,34,.12)}',
+    '.kt-chip i{width:9px;height:9px;border-radius:50%;background:var(--c);display:block}.kt-chip span{opacity:.6;font-weight:500}',
+    '.kt-chip.is-on{background:#102722;color:#fff;border-color:#102722}.kt-chip.is-on span{opacity:.75}',
+    '.kt-filter-toggle{position:absolute;left:12px;top:56px;z-index:4;display:flex;align-items:center;gap:8px;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:8px 12px;font:600 13px/1 Poppins,sans-serif;box-shadow:0 2px 6px rgba(16,39,34,.12);cursor:pointer;white-space:nowrap;user-select:none}',
+    '.kt-filter-toggle input{margin:0;width:15px;height:15px;accent-color:#215f51;cursor:pointer}',
+    '.kt-map-out{display:none!important}',
+    '.kt-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;font:400 14px/1.4 "Open Sans",sans-serif;color:#215f51}',
+    '.kt-filter-bar b{font:600 14px Poppins,sans-serif;color:#102722}',
+    '.kt-filter-bar button,.kt-filter-empty button{background:none;border:0;padding:0;color:#2979ff;font:600 14px Poppins,sans-serif;cursor:pointer;text-decoration:underline}',
+    '.kt-filter-empty{padding:40px 24px;margin:0 0 16px;border:1px dashed #cfe0da;border-radius:16px;background:#fff;text-align:center;font:400 15px/1.5 "Open Sans",sans-serif;color:#215f51}',
+    '.kt-filter-empty b{display:block;font:600 17px Poppins,sans-serif;color:#102722;margin-bottom:4px}',
+    '.maplibregl-popup-content{padding:0;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(16,39,34,.22);font-family:"Open Sans",sans-serif}',
+    '.maplibregl-popup-close-button{z-index:3;background:#fff;border-radius:999px;width:26px;height:26px;top:8px;right:8px;font-size:18px;line-height:24px;color:#102722}',
+    '.kt-card{display:block;width:260px;color:#102722;text-decoration:none;background:#fff}',
+    '.kt-card-img{display:block;width:100%;height:150px;object-fit:cover;background:#e2ece8}',
+    '.kt-card-body{padding:12px 14px 14px}',
+    '.kt-card-sub{font:600 11px/1.3 "Open Sans",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#215f51;margin-bottom:3px}',
+    '.kt-card-name{font:600 16px/1.3 Poppins,sans-serif;margin:0 0 8px}',
+    '.kt-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+    '.kt-card-price{font:400 13px "Open Sans",sans-serif;color:#215f51}.kt-card-price b{font:600 17px Poppins,sans-serif;color:#102722}',
+    '.kt-card-btn{background:#2979ff;color:#fff;border-radius:999px;padding:7px 12px;font:600 12px Poppins,sans-serif;white-space:nowrap}',
+    '.kt-info{padding:14px 40px 14px 14px;min-width:220px;color:#215f51;font-size:14px}',
+    '.kt-info b{display:block;font:600 15px/1.3 Poppins,sans-serif;color:#102722;margin:2px 0 4px}',
+    '.kt-info small{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}',
+    '[data-map-item].kt-is-active>*{outline:2px solid #2979ff;outline-offset:-2px;border-radius:16px}',
+    '.kt-sheet{position:absolute;left:10px;right:10px;bottom:80px;z-index:6;background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(16,39,34,.28);overflow:hidden;transform:translateY(140%);transition:transform .25s ease}',
+    '.kt-sheet.is-show{transform:none}.kt-sheet .kt-card{width:auto}',
+    '.kt-sheet-x{position:absolute;top:8px;right:8px;z-index:2;width:28px;height:28px;border-radius:50%;background:#fff;border:0;font-size:18px;line-height:28px;color:#102722;box-shadow:0 1px 4px rgba(0,0,0,.2)}',
+    /* kaartstand: kaart neemt de plek van de lijst over */
+    '[data-map="wrapper"].kt-map-mode [data-map="list-col"]{display:none!important}',
+    '[data-map="wrapper"].kt-map-mode [data-map="panel"]{display:block!important;grid-column:2/-1}',
+    /* mobiel: schermvullende kaart */
+    '@media (max-width:991px){[data-map="panel"].is-open{display:block!important;position:fixed!important;inset:0;width:auto!important;height:100vh!important;height:100dvh!important;z-index:9998;border-radius:0!important;max-width:none!important}body.kt-map-open{overflow:hidden}body.kt-map-open [data-map="toggle"]{display:none!important}.kt-filter-toggle{display:none!important}}',
+    '@media (max-width:767px){[data-map="chips"]{flex-wrap:nowrap;overflow-x:auto;right:12px;scrollbar-width:none}.kt-chip{flex:0 0 auto}[data-map="panel"] .maplibregl-ctrl-top-right{display:none}.kt-spider .kt-pin{padding:9px 13px}}'
+  ].join('\n');
+
+  // ---------- helpers ----------
+  function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? null : n; }
+  function eur(n) { return '€' + Number(n).toLocaleString('nl-NL'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function mq(q) { return window.matchMedia(q).matches; }
+  // Vaste verschuiving per adres: zelfde coördinaat → zelfde verschuiving, ook bij herladen.
+  function fuzz(lat, lng, meters) {
+    if (!meters) return [lat, lng];
+    var s = lat.toFixed(5) + ',' + lng.toFixed(5), h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var a = ((h >>> 0) % 3600) / 3600 * 2 * Math.PI;
+    var d = meters * (0.6 + (((h >>> 12) % 400) / 1000));
+    return [lat + (d * Math.cos(a)) / 111320, lng + (d * Math.sin(a)) / (111320 * Math.cos(lat * Math.PI / 180))];
+  }
+  function hiddenByOthers(el) {
+    return el.style.display === 'none' || el.getAttribute('data-availability') === 'false' ||
+      el.getAttribute('data-bedroom') === 'false' || el.getAttribute('data-guests-ok') === 'false';
+  }
+
+  var libPromise = null;
+  function loadLib() {
+    if (window.maplibregl) return Promise.resolve();
+    if (libPromise) return libPromise;
+    libPromise = new Promise(function (res, rej) {
+      if (!document.querySelector('link[href*="maplibre-gl"]')) {
+        var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = LIB + '.css'; document.head.appendChild(l);
+      }
+      var s = document.createElement('script'); s.src = LIB + '.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s);
+    });
+    return libPromise;
+  }
+
+  function init(W) {
+    var panel = W.querySelector('[data-map="panel"]'), canvas = W.querySelector('[data-map="canvas"]');
+    if (!panel || !canvas) return;
+    var chipsEl = W.querySelector('[data-map="chips"]');
+    var toggles = Array.prototype.slice.call(document.querySelectorAll('[data-map="toggle"]'));
+    var closeBtn = W.querySelector('[data-map="close"]'), expandBtn = W.querySelector('[data-map="expand"]');
+    var A = function (n, d) { var v = W.getAttribute('data-map-' + n); return v == null || v === '' ? d : v; };
+    var mode = A('prijs', 'auto'), poiDefault = A('poi', 'none'), CHIPS = A('chips', 'on') !== 'off';
+    var FILTER = A('filter', 'off') === 'on', FUZZ = num(A('fuzz', 0)) || 0, MARGE = num(A('marge-km', 5)) || 5;
+    var SPLIT = num(A('split', 992)) || 992, COUNT = A('count', ''), SUBSEL = A('sub', '');
+    var closeLabel = closeBtn ? closeBtn.textContent : '', expandLabel = expandBtn ? expandBtn.textContent : '';
+    var toggleLabels = toggles.map(function (t) { return t.textContent; });
+
+    var map = null, markers = [], pinRefs = [], groupOf = {}, data = [], pois = [], on = {}, activeId = null;
+    var popup = null, sheet = null, loading = false, spreadKey = null, hoverSpread = false;
+    var filterOn = true, fBounds = null, fBar = null, fEmpty = null, fToggle = null, mapMode = false;
+
+    function isMobile() { return mq('(max-width: 767px)'); }
+    function isOverlay() { return mq('(max-width: 991px)'); }
+    function panelShown() { return getComputedStyle(panel).display !== 'none'; }
+    function mapVisible() { return !!map && panelShown(); }
+
+    function items() { return Array.prototype.slice.call(W.querySelectorAll('[data-map-item]')); }
+    function readItems() {
+      return items().map(function (el) {
+        var n = num(el.getAttribute('data-prijs-nacht')), m = num(el.getAttribute('data-prijs-maand'));
+        var price = null, label = '';
+        if (mode === 'maand') { if (m) { price = m; label = eur(m) + '/mnd'; } }
+        else if (mode === 'nacht') { if (n) { price = n; label = eur(n); } }
+        else { if (n) { price = n; label = eur(n); } else if (m) { price = m; label = eur(m) + '/mnd'; } }
+        var lat = num(el.getAttribute('data-lat')), lng = num(el.getAttribute('data-lng'));
+        if (lat === null || lng === null || !label || hiddenByOthers(el)) return null;
+        var p = fuzz(lat, lng, FUZZ);
+        return { el: el, id: el.getAttribute('data-id') || ('i' + Math.random()), lat: p[0], lng: p[1], price: price, label: label };
+      }).filter(Boolean);
+    }
+    function readPois() {
+      return Array.prototype.slice.call(W.querySelectorAll('[data-map-poi]')).map(function (el) {
+        return { cat: (el.getAttribute('data-cat') || '').trim().toLowerCase(), lat: num(el.getAttribute('data-lat')), lng: num(el.getAttribute('data-lng')), naam: el.getAttribute('data-naam'), tekst: el.getAttribute('data-tekst') };
+      }).filter(function (p) { return CATS[p.cat] && p.lat !== null && p.lng !== null; });
+    }
+    function limitBounds() {
+      var minX = PARAMARIBO[0][0], minY = PARAMARIBO[0][1], maxX = PARAMARIBO[1][0], maxY = PARAMARIBO[1][1];
+      items().forEach(function (el) {
+        var la = num(el.getAttribute('data-lat')), ln = num(el.getAttribute('data-lng'));
+        if (la === null || ln === null) return;
+        minX = Math.min(minX, ln); maxX = Math.max(maxX, ln); minY = Math.min(minY, la); maxY = Math.max(maxY, la);
+      });
+      pois.forEach(function (p) { minX = Math.min(minX, p.lng); maxX = Math.max(maxX, p.lng); minY = Math.min(minY, p.lat); maxY = Math.max(maxY, p.lat); });
+      var dLat = MARGE / 111, dLng = MARGE / (111 * Math.cos((minY + maxY) / 2 * Math.PI / 180));
+      return [[minX - dLng, minY - dLat], [maxX + dLng, maxY + dLat]];
+    }
+    function brandStyle() {
+      try {
+        map.getStyle().layers.forEach(function (l) {
+          var id = l.id.toLowerCase();
+          if (l.type === 'background') map.setPaintProperty(l.id, 'background-color', '#f8f6f0');
+          else if (l.type === 'fill' && /water/.test(id)) map.setPaintProperty(l.id, 'fill-color', '#cfe3f7');
+          else if (l.type === 'line' && /waterway|river/.test(id)) map.setPaintProperty(l.id, 'line-color', '#cfe3f7');
+          else if (l.type === 'fill' && /park|wood|grass|landcover|forest/.test(id)) map.setPaintProperty(l.id, 'fill-color', '#dcefe7');
+          else if (l.type === 'symbol' && /poi/.test(id)) map.setLayoutProperty(l.id, 'visibility', 'none');
+        });
+      } catch (e) {}
+    }
+
+    // ---------- popup / kaartje ----------
+    function cardHtml(d) {
+      var el = d.el, img = el.getAttribute('data-img'), url = el.getAttribute('data-url'), sub = el.getAttribute('data-sub');
+      if (!img) { var i = el.querySelector('img'); img = i ? (i.currentSrc || i.src) : ''; }
+      if (!url) { var a = el.querySelector('a[href]'); url = a ? a.getAttribute('href') : ''; }
+      if (!sub && SUBSEL) { var s = el.querySelector(SUBSEL); sub = s ? s.textContent.trim() : ''; }
+      var naam = el.getAttribute('data-naam') || '';
+      var pr = d.label.indexOf('/mnd') > -1 ? 'per maand' : 'per nacht';
+      return '<a class="kt-card" href="' + esc(url) + '">' +
+        (img ? '<img class="kt-card-img" src="' + esc(img) + '" alt="' + esc(naam) + '">' : '') +
+        '<div class="kt-card-body">' + (sub ? '<div class="kt-card-sub">' + esc(sub) + '</div>' : '') +
+        '<div class="kt-card-name">' + esc(naam) + '</div><div class="kt-card-foot"><div class="kt-card-price">vanaf <b>' +
+        esc(d.label.replace('/mnd', '')) + '</b> ' + pr + '</div><span class="kt-card-btn">Bekijk</span></div></div></a>';
+    }
+    function poiHtml(p) {
+      var c = CATS[p.cat];
+      return '<div class="kt-info"><small style="color:' + c.color + '">' + c.icon + ' ' + esc(c.one) + '</small><b>' + esc(p.naam) + '</b>' + esc(p.tekst || '') + '</div>';
+    }
+    function closeAll() { if (popup) { popup.remove(); popup = null; } if (sheet) sheet.classList.remove('is-show'); }
+    function show(html, lngLat) {
+      closeAll();
+      if (isMobile()) {
+        if (!sheet) { sheet = document.createElement('div'); sheet.className = 'kt-sheet'; panel.appendChild(sheet); }
+        sheet.style.bottom = (closeBtn && getComputedStyle(closeBtn).display !== 'none') ? '80px' : '12px';
+        sheet.innerHTML = '<button class="kt-sheet-x" type="button" aria-label="Sluiten">×</button>' + html;
+        sheet.querySelector('.kt-sheet-x').onclick = function (e) { e.stopPropagation(); closeAll(); };
+        requestAnimationFrame(function () {
+          sheet.classList.add('is-show');
+          var covered = sheet.offsetHeight + (parseInt(sheet.style.bottom, 10) || 0);
+          map.easeTo({ center: lngLat, offset: [0, -Math.round(covered / 2)], duration: 300 });
+        });
+      } else {
+        popup = new maplibregl.Popup({ offset: 22, maxWidth: '280px', focusAfterOpen: false }).setLngLat(lngLat).setHTML(html).addTo(map);
+      }
+    }
+    function openWoning(d) {
+      if (spreadKey) { spreadKey = null; hoverSpread = false; render(); }
+      show(cardHtml(d), [d.lng, d.lat]);
+    }
+
+    // ---------- markers ----------
+    function samePlace(g) { return g.every(function (d) { return Math.abs(d.lat - g[0].lat) < 0.00005 && Math.abs(d.lng - g[0].lng) < 0.00005; }); }
+    function keyOf(g) { return g.map(function (d) { return d.id; }).sort().join('|'); }
+    function hoverCard(g, v) { g.forEach(function (d) { d.el.classList.toggle('kt-is-active', v); }); }
+    function highlight() {
+      pinRefs.forEach(function (r) {
+        var hit = activeId && r.ids.indexOf(activeId) > -1;
+        r.pin.classList.toggle('is-active', !!hit); r.root.classList.toggle('is-front', !!hit);
+      });
+    }
+    function setActive(id) {
+      activeId = id;
+      var gi = id && groupOf[id];
+      if (gi && gi.spreadable && spreadKey !== gi.key) { spreadKey = gi.key; hoverSpread = true; render(); return; }
+      if (!id && hoverSpread && spreadKey) { spreadKey = null; hoverSpread = false; render(); return; }
+      highlight();
+    }
+    function renderSpider(g, lng, lat) {
+      var n = g.length, pos = [];
+      if (n <= 3) { for (var i = 0; i < n; i++) pos.push([(i - (n - 1) / 2) * 80, -30]); }
+      else { var r = 40 + n * 12; for (var j = 0; j < n; j++) { var a = Math.PI + (j + 0.5) * Math.PI / n; pos.push([r * Math.cos(a), r * Math.sin(a)]); } }
+      var el = document.createElement('div'); el.className = 'kt-spider';
+      el.innerHTML = '<svg width="1" height="1">' + pos.map(function (p) { return '<line x1="0" y1="0" x2="' + p[0] + '" y2="' + p[1] + '"/>'; }).join('') + '</svg><div class="kt-spider-dot"></div>';
+      var list = [];
+      g.forEach(function (d, k) {
+        var it = document.createElement('div'); it.className = 'kt-spider-item';
+        var pin = document.createElement('div'); pin.className = 'kt-pin'; pin.textContent = d.label; it.appendChild(pin); el.appendChild(it);
+        it.addEventListener('click', function (e) { e.stopPropagation(); openWoning(d); });
+        it.addEventListener('mouseenter', function () { hoverCard([d], true); });
+        it.addEventListener('mouseleave', function () { hoverCard([d], false); });
+        pinRefs.push({ ids: [d.id], pin: pin, root: it }); list.push([it, pos[k]]);
+      });
+      var mk = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([lng, lat]).addTo(map);
+      mk.getElement().classList.add('is-front');
+      el.addEventListener('click', function (e) { e.stopPropagation(); });
+      requestAnimationFrame(function () { list.forEach(function (x) { x[0].style.left = x[1][0] + 'px'; x[0].style.top = x[1][1] + 'px'; }); });
+      markers.push(mk);
+    }
+    function render() {
+      if (!map) return;
+      markers.forEach(function (m) { m.remove(); }); markers = []; pinRefs = []; groupOf = {};
+      pois.forEach(function (p) {
+        if (!on[p.cat]) return;
+        var el = document.createElement('div'), ic = document.createElement('div');
+        ic.className = 'kt-poi'; ic.style.setProperty('--c', CATS[p.cat].color); ic.textContent = CATS[p.cat].icon; ic.title = p.naam; el.appendChild(ic);
+        var mk = new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map);
+        el.addEventListener('click', function (e) { e.stopPropagation(); show(poiHtml(p), [p.lng, p.lat]); });
+        markers.push(mk);
+      });
+      if (!on.woningen) { spreadKey = null; return; }
+      var clusters = [];
+      data.forEach(function (d) {
+        var pt = map.project([d.lng, d.lat]), hit = null;
+        for (var i = 0; i < clusters.length; i++) { var c = clusters[i]; if (Math.abs(c.x - pt.x) < CLUSTER_PX && Math.abs(c.y - pt.y) < CLUSTER_PX / 1.6) { hit = c; break; } }
+        if (hit) hit.items.push(d); else clusters.push({ x: pt.x, y: pt.y, items: [d] });
+      });
+      var keys = {};
+      clusters.forEach(function (c) {
+        var g = c.items;
+        var lng = g.reduce(function (s, d) { return s + d.lng; }, 0) / g.length, lat = g.reduce(function (s, d) { return s + d.lat; }, 0) / g.length;
+        var key = keyOf(g), spreadable = g.length > 1 && (samePlace(g) || map.getZoom() >= SPREAD_ZOOM);
+        keys[key] = 1;
+        g.forEach(function (d) { groupOf[d.id] = { key: key, spreadable: spreadable }; });
+        if (spreadable && spreadKey === key) { renderSpider(g, lng, lat); return; }
+        var el = document.createElement('div'), pin = document.createElement('div');
+        pin.className = 'kt-pin'; el.appendChild(pin);
+        if (g.length === 1) pin.textContent = g[0].label;
+        else { var min = g.reduce(function (a, d) { return (d.price < a.price) ? d : a; }, g[0]); pin.classList.add('is-cluster'); pin.textContent = g.length + ' woningen · vanaf ' + min.label; }
+        var mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -5] }).setLngLat([lng, lat]).addTo(map);
+        pinRefs.push({ ids: g.map(function (d) { return d.id; }), pin: pin, root: mk.getElement() });
+        el.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (g.length === 1) openWoning(g[0]);
+          else if (spreadable) { closeAll(); spreadKey = key; hoverSpread = false; render(); }
+          else { var b = new maplibregl.LngLatBounds(); g.forEach(function (d) { b.extend([d.lng, d.lat]); }); map.fitBounds(b, { padding: 90, maxZoom: SPREAD_ZOOM }); }
+        });
+        el.addEventListener('mouseenter', function () { hoverCard(g, true); });
+        el.addEventListener('mouseleave', function () { hoverCard(g, false); });
+        markers.push(mk);
+      });
+      if (spreadKey && !keys[spreadKey]) { spreadKey = null; hoverSpread = false; }
+      highlight();
+    }
+
+    // ---------- chips ----------
+    function placeToggle() { if (fToggle && chipsEl) fToggle.style.top = (chipsEl.offsetTop + chipsEl.offsetHeight + 8) + 'px'; }
+    function buildChips() {
+      if (!chipsEl) return; chipsEl.innerHTML = '';
+      if (!CHIPS || !pois.length) { placeToggle(); return; }
+      var counts = { woningen: data.length };
+      pois.forEach(function (p) { counts[p.cat] = (counts[p.cat] || 0) + 1; });
+      Object.keys(CATS).forEach(function (k) {
+        if (!counts[k]) return;
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'kt-chip' + (on[k] ? ' is-on' : ''); b.style.setProperty('--c', CATS[k].color);
+        b.innerHTML = '<i></i>' + CATS[k].label + ' <span>' + counts[k] + '</span>';
+        b.addEventListener('click', function () { on[k] = !on[k]; b.classList.toggle('is-on', on[k]); closeAll(); render(); captureBounds(); });
+        chipsEl.appendChild(b);
+      });
+      placeToggle();
+    }
+
+    // ---------- lijstfilter op kaartgebied ----------
+    function filterEnabled() { return FILTER && on.woningen && (filterOn || isOverlay()); }
+    function buildFilterUi() {
+      if (!FILTER || fBar) return;
+      var first = W.querySelector('[data-map-item]'); if (!first) return;
+      var listWrap = first.closest('.w-dyn-list') || first.parentNode;
+      fBar = document.createElement('div'); fBar.className = 'kt-filter-bar'; fBar.style.display = 'none';
+      fEmpty = document.createElement('div'); fEmpty.className = 'kt-filter-empty'; fEmpty.style.display = 'none';
+      fEmpty.innerHTML = '<b>Geen woningen in dit gebied</b>Zoom uit of <button type="button">toon alle woningen</button>';
+      listWrap.parentNode.insertBefore(fBar, listWrap); listWrap.parentNode.insertBefore(fEmpty, listWrap);
+      fBar.addEventListener('click', function (e) { if (e.target.tagName === 'BUTTON') showAll(); });
+      fEmpty.querySelector('button').addEventListener('click', showAll);
+      fToggle = document.createElement('label'); fToggle.className = 'kt-filter-toggle';
+      fToggle.innerHTML = '<input type="checkbox" checked> Lijst bijwerken met kaart';
+      fToggle.querySelector('input').addEventListener('change', function (e) { filterOn = e.target.checked; captureBounds(); });
+      fToggle.addEventListener('click', function (e) { e.stopPropagation(); });
+      panel.appendChild(fToggle); placeToggle();
+    }
+    function captureBounds() {
+      if (!FILTER) return;
+      if (!filterEnabled()) fBounds = null;
+      else if (mapVisible()) fBounds = map.getBounds();
+      applyFilter();
+    }
+    function showAll() { closeAll(); fBounds = null; if (mapVisible()) fit(); applyFilter(); }
+    function applyFilter() {
+      var act = FILTER && !!fBounds && filterEnabled(), shown = 0, total = 0;
+      items().forEach(function (el) {
+        if (hiddenByOthers(el)) { el.classList.remove('kt-map-out'); return; }
+        total++;
+        var la = num(el.getAttribute('data-lat')), ln = num(el.getAttribute('data-lng')), vis = true;
+        if (act) { var p = (la === null || ln === null) ? null : fuzz(la, ln, FUZZ); vis = !!p && fBounds.contains([p[1], p[0]]); }
+        if (vis) shown++;
+        el.classList.toggle('kt-map-out', !vis);
+        if (!vis) el.classList.remove('kt-is-active');
+      });
+      if (COUNT) document.querySelectorAll(COUNT).forEach(function (c) { c.textContent = shown; });
+      if (fBar) {
+        fBar.style.display = (act && shown > 0 && shown < total) ? '' : 'none';
+        fBar.innerHTML = '<span><b>' + shown + '</b> van ' + total + ' woningen in dit kaartgebied</span><button type="button">Toon alle</button>';
+      }
+      if (fEmpty) fEmpty.style.display = (act && shown === 0 && total > 0) ? '' : 'none';
+      if (closeBtn) closeBtn.textContent = (act && shown < total) ? (shown === 0 ? 'Geen woningen in dit gebied' : 'Toon ' + shown + (shown === 1 ? ' woning' : ' woningen')) : closeLabel;
+    }
+
+    function fit() {
+      var pts = []; if (on.woningen) data.forEach(function (d) { pts.push([d.lng, d.lat]); });
+      if (!pts.length) pois.forEach(function (p) { if (on[p.cat]) pts.push([p.lng, p.lat]); });
+      if (!pts.length) return;
+      var b = new maplibregl.LngLatBounds(); pts.forEach(function (p) { b.extend(p); });
+      var top = (chipsEl ? chipsEl.offsetHeight : 0) + 50 + ((FILTER && !isOverlay()) ? 44 : 0);
+      map.fitBounds(b, { padding: isOverlay() ? { top: top, bottom: 120, left: 40, right: 50 } : { top: top, bottom: 50, left: 60, right: 70 }, maxZoom: 15, duration: 0 });
+    }
+    function refresh(doFit) {
+      data = readItems();
+      if (map && map.loaded()) { if (doFit) fit(); render(); buildChips(); captureBounds(); }
+      else applyFilter();
+    }
+
+    function initMap() {
+      if (map || loading) return; loading = true;
+      loadLib().then(function () {
+        data = readItems(); pois = readPois();
+        on.woningen = true;
+        Object.keys(CATS).forEach(function (k) { if (k !== 'woningen') on[k] = (poiDefault === 'all'); });
+        map = new maplibregl.Map({ container: canvas, style: STYLE, center: [-55.17, 5.83], zoom: 12, maxBounds: limitBounds(), attributionControl: { compact: true } });
+        W.ktMap = map; window.ktMap = window.ktMap || map;
+        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+        map.on('load', function () { brandStyle(); buildChips(); buildFilterUi(); fit(); render(); captureBounds(); map.on('moveend', captureBounds); });
+        map.on('zoomend', render);
+        map.on('click', function () { closeAll(); if (spreadKey) { spreadKey = null; hoverSpread = false; render(); } });
+      });
+    }
+
+    // ---------- standen: lijst, kaartstand (desktop/tablet), schermvullend (mobiel) ----------
+    function setMapMode(v) {
+      mapMode = v; W.classList.toggle('kt-map-mode', v);
+      if (expandBtn) expandBtn.textContent = v ? 'Toon lijst' : expandLabel;
+      toggles.forEach(function (t, i) { t.textContent = v ? 'Toon lijst' : toggleLabels[i]; });
+      afterResize(!fBounds);
+    }
+    function afterResize(doFit) {
+      if (!map) { initMap(); return; }
+      setTimeout(function () { map.resize(); if (doFit) fit(); render(); placeToggle(); captureBounds(); }, 60);
+    }
+    if (expandBtn) expandBtn.addEventListener('click', function (e) { e.preventDefault(); setMapMode(!mapMode); });
+    toggles.forEach(function (t) {
+      t.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (isOverlay()) {
+          var needFit = !fBounds;
+          panel.classList.add('is-open'); document.body.classList.add('kt-map-open');
+          afterResize(needFit);
+        } else {
+          setMapMode(!mapMode);
+          if (mapMode) W.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+    if (closeBtn) closeBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (panel.classList.contains('is-open')) {
+        panel.classList.remove('is-open'); document.body.classList.remove('kt-map-open'); closeAll();
+        var target = (fBar && fBar.style.display !== 'none') ? fBar : (fEmpty && fEmpty.style.display !== 'none') ? fEmpty : null;
+        if (target) requestAnimationFrame(function () { window.scrollTo({ top: target.getBoundingClientRect().top + window.pageYOffset - 20 }); });
+      } else if (mapMode) setMapMode(false);
+    });
+
+    W.addEventListener('mouseover', function (e) { var it = e.target.closest && e.target.closest('[data-map-item]'); if (it && map && activeId !== it.getAttribute('data-id')) setActive(it.getAttribute('data-id')); });
+    W.addEventListener('mouseout', function (e) { var it = e.target.closest && e.target.closest('[data-map-item]'); if (it && (!e.relatedTarget || !it.contains(e.relatedTarget)) && map) setActive(null); });
+
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (en) { en.forEach(function (x) { if (x.isIntersecting && panelShown()) { initMap(); io.disconnect(); } }); }, { rootMargin: '200px' });
+      io.observe(panel);
+    } else initMap();
+
+    var rt; window.addEventListener('resize', function () {
+      clearTimeout(rt);
+      rt = setTimeout(function () {
+        if (!isOverlay() && panel.classList.contains('is-open')) { panel.classList.remove('is-open'); document.body.classList.remove('kt-map-open'); }
+        if (map) { map.resize(); placeToggle(); captureBounds(); } else if (panelShown()) initMap();
+      }, 150);
+    });
+
+    // Finsweet (items erbij/eraf) en eigen filters (style/data-attributen) volgen
+    var first = W.querySelector('[data-map-item]');
+    if (first && 'MutationObserver' in window) {
+      var t, busy = false;
+      new MutationObserver(function (muts) {
+        if (busy) return;
+        var relevant = muts.some(function (m) {
+          if (m.type === 'childList') return m.target === first.parentNode;
+          return m.target.hasAttribute && m.target.hasAttribute('data-map-item') && !(m.attributeName === 'class');
+        });
+        if (!relevant) return;
+        clearTimeout(t);
+        t = setTimeout(function () { busy = true; refresh(true); setTimeout(function () { busy = false; }, 0); }, 150);
+      }).observe(first.parentNode, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'data-availability', 'data-bedroom', 'data-guests-ok'] });
+    }
+    applyFilter();
+  }
+
+  function boot() {
+    var ws = document.querySelectorAll('[data-map="wrapper"]');
+    if (!ws.length) return;
+    var st = document.createElement('style'); st.id = 'kt-map-css'; st.textContent = CSS; document.head.appendChild(st);
+    Array.prototype.forEach.call(ws, init);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
