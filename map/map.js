@@ -82,11 +82,12 @@
     '.kt-filter-empty b{display:block;font:600 17px Poppins,sans-serif;color:#102722;margin-bottom:4px}',
     '.maplibregl-popup-content{padding:0;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(16,39,34,.22);font-family:"Open Sans",sans-serif}',
     '.maplibregl-popup-close-button{z-index:3;background:#fff;border-radius:999px;width:26px;height:26px;top:8px;right:8px;font-size:18px;line-height:24px;color:#102722}',
-    '.kt-card{display:block;width:260px;color:#102722;text-decoration:none;background:#fff}',
-    '.kt-card-img{display:block;width:100%;height:150px;object-fit:cover;background:#e2ece8}',
+    '.kt-card{display:block;width:300px;color:#102722;text-decoration:none;background:#fff}',
+    '.kt-card-img{display:block;width:100%;height:190px;object-fit:cover;background:#e2ece8}',
     '.kt-card-body{padding:12px 14px 14px}',
     '.kt-card-sub{font:600 11px/1.3 "Open Sans",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#215f51;margin-bottom:3px}',
-    '.kt-card-name{font:600 16px/1.3 Poppins,sans-serif;margin:0 0 8px}',
+    '.kt-card-name{font:600 16px/1.3 Poppins,sans-serif;margin:0 0 6px}',
+    '.kt-card-meta{font:400 13px/1.4 "Open Sans",sans-serif;color:#215f51;margin:0 0 10px}.kt-card-meta i{font-style:normal;margin:0 6px;opacity:.6}',
     '.kt-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}',
     '.kt-card-price{font:400 13px "Open Sans",sans-serif;color:#215f51}.kt-card-price b{font:600 17px Poppins,sans-serif;color:#102722}',
     '.kt-card-btn{background:#2979ff;color:#fff;border-radius:999px;padding:7px 12px;font:600 12px Poppins,sans-serif;white-space:nowrap}',
@@ -102,6 +103,8 @@
     '[data-map="wrapper"].kt-map-mode [data-map="panel"]{display:block!important;grid-column:2/-1}',
     /* mobiel: schermvullende kaart */
     '@media (max-width:991px){[data-map="panel"].is-open{display:block!important;position:fixed!important;inset:0;width:auto!important;height:100vh!important;height:100dvh!important;z-index:9998;border-radius:0!important;max-width:none!important}body.kt-map-open{overflow:hidden}body.kt-map-open [data-map="toggle"]{display:none!important}.kt-filter-toggle{display:none!important}}',
+    /* mobiel: zwevende kaartknop, alleen zichtbaar zolang de woningenlijst in beeld is */
+    '@media (max-width:767px){[data-map="toggle"]{transition:opacity .2s}[data-map="toggle"].kt-float-hide{opacity:0;pointer-events:none}[data-map="toggle"]:before{content:"";width:16px;height:16px;flex:0 0 16px;background:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23ffffff%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14%27/%3E%3C/svg%3E") center/16px no-repeat}.kt-sheet .kt-card-img{height:170px}}',
     '@media (max-width:767px){[data-map="chips"]{flex-wrap:nowrap;overflow-x:auto;right:12px;scrollbar-width:none}.kt-chip{flex:0 0 auto}[data-map="panel"] .maplibregl-ctrl-top-right{display:none}.kt-spider .kt-pin{padding:9px 13px}}'
   ].join('\n');
 
@@ -192,17 +195,23 @@
       var dLat = MARGE / 111, dLng = MARGE / (111 * Math.cos((minY + maxY) / 2 * Math.PI / 180));
       return [[minX - dLng, minY - dLat], [maxX + dLng, maxY + dLat]];
     }
+    // Kaartkleuren (variant B, gekozen dec 2026): koel grijsgroen, witte wegen, labels in EasyRent-donkergroen.
+    var THEME = { bg: '#f2f5f3', res: '#ebf0ed', park: '#cfe7d7', water: '#b3d8ea', waterText: '#3f7590', bld: '#e1e7e3', casing: '#cdd7d1', road: '#ffffff', text: '#102722', halo: '#ffffff' };
     function brandStyle() {
-      try {
-        map.getStyle().layers.forEach(function (l) {
-          var id = l.id.toLowerCase();
-          if (l.type === 'background') map.setPaintProperty(l.id, 'background-color', '#f8f6f0');
-          else if (l.type === 'fill' && /water/.test(id)) map.setPaintProperty(l.id, 'fill-color', '#cfe3f7');
-          else if (l.type === 'line' && /waterway|river/.test(id)) map.setPaintProperty(l.id, 'line-color', '#cfe3f7');
-          else if (l.type === 'fill' && /park|wood|grass|landcover|forest/.test(id)) map.setPaintProperty(l.id, 'fill-color', '#dcefe7');
-          else if (l.type === 'symbol' && /poi/.test(id)) map.setLayoutProperty(l.id, 'visibility', 'none');
-        });
-      } catch (e) {}
+      var T = THEME;
+      map.getStyle().layers.forEach(function (l) {
+        var id = l.id.toLowerCase();
+        function set(prop, v) { try { map.setPaintProperty(l.id, prop, v); } catch (e) {} }
+        if (l.type === 'background') set('background-color', T.bg);
+        else if (l.type === 'symbol' && /poi/.test(id)) { try { map.setLayoutProperty(l.id, 'visibility', 'none'); } catch (e) {} }
+        else if (l.type === 'symbol') { set('text-color', /water/.test(id) ? T.waterText : T.text); set('text-halo-color', T.halo); }
+        else if (l.type === 'fill' && /water/.test(id)) set('fill-color', T.water);
+        else if (l.type === 'line' && /waterway|river/.test(id)) set('line-color', T.water);
+        else if (l.type === 'fill' && /park|wood|grass|forest/.test(id)) { set('fill-color', T.park); set('fill-opacity', 1); }
+        else if (l.type === 'fill' && /residential/.test(id)) { set('fill-color', T.res); set('fill-opacity', 1); }
+        else if (l.type === 'fill' && /building/.test(id)) set('fill-color', T.bld);
+        else if (l.type === 'line' && /highway|road/.test(id)) set('line-color', /casing/.test(id) ? T.casing : T.road);
+      });
     }
 
     // ---------- popup / kaartje ----------
@@ -213,10 +222,17 @@
       if (!sub && SUBSEL) { var s = el.querySelector(SUBSEL); sub = s ? s.textContent.trim() : ''; }
       var naam = el.getAttribute('data-naam') || '';
       var pr = d.monthly ? 'per maand' : 'per nacht';
+      // Kenmerken uit data-slaapkamers / data-personen / data-m2 (CMS-velden op het item)
+      var meta = [], sk = num(el.getAttribute('data-slaapkamers')), ps = num(el.getAttribute('data-personen')), m2 = num(el.getAttribute('data-m2'));
+      if (sk) meta.push(sk + (sk === 1 ? ' slaapkamer' : ' slaapkamers'));
+      if (ps) meta.push(ps + (ps === 1 ? ' persoon' : ' personen'));
+      if (m2) meta.push(m2 + ' m²');
       return '<a class="kt-card" href="' + esc(url) + '">' +
         (img ? '<img class="kt-card-img" src="' + esc(img) + '" alt="' + esc(naam) + '">' : '') +
         '<div class="kt-card-body">' + (sub ? '<div class="kt-card-sub">' + esc(sub) + '</div>' : '') +
-        '<div class="kt-card-name">' + esc(naam) + '</div><div class="kt-card-foot"><div class="kt-card-price">vanaf <b>' +
+        '<div class="kt-card-name">' + esc(naam) + '</div>' +
+        (meta.length ? '<div class="kt-card-meta">' + meta.map(esc).join('<i>·</i>') + '</div>' : '') +
+        '<div class="kt-card-foot"><div class="kt-card-price">vanaf <b>' +
         esc(d.label.replace('/mnd', '')) + '</b> ' + pr + '</div><span class="kt-card-btn">Bekijk</span></div></div></a>';
     }
     function poiHtml(p) {
@@ -237,7 +253,7 @@
           map.easeTo({ center: lngLat, offset: [0, -Math.round(covered / 2)], duration: 300 });
         });
       } else {
-        popup = new maplibregl.Popup({ offset: 22, maxWidth: '280px', focusAfterOpen: false }).setLngLat(lngLat).setHTML(html).addTo(map);
+        popup = new maplibregl.Popup({ offset: 22, maxWidth: '320px', focusAfterOpen: false }).setLngLat(lngLat).setHTML(html).addTo(map);
       }
     }
     function openWoning(d) {
@@ -497,6 +513,15 @@
 
     W.addEventListener('mouseover', function (e) { var it = e.target.closest && e.target.closest('[data-map-item]'); if (it && map && activeId !== it.getAttribute('data-id')) setActive(it.getAttribute('data-id')); });
     W.addEventListener('mouseout', function (e) { var it = e.target.closest && e.target.closest('[data-map-item]'); if (it && (!e.relatedTarget || !it.contains(e.relatedTarget)) && map) setActive(null); });
+
+    // Zwevende kaartknop (mobiel) verbergen buiten de woningenlijst
+    if ('IntersectionObserver' in window && toggles.length) {
+      toggles.forEach(function (t) { t.classList.add('kt-float-hide'); });
+      new IntersectionObserver(function (en) {
+        var vis = en[0].isIntersecting;
+        toggles.forEach(function (t) { t.classList.toggle('kt-float-hide', !vis); });
+      }, { rootMargin: '-120px 0px -40% 0px' }).observe(W.querySelector('[data-map="list-col"]') || W);
+    }
 
     if ('IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (en) { en.forEach(function (x) { if (x.isIntersecting && panelShown()) { initMap(); io.disconnect(); } }); }, { rootMargin: '200px' });
