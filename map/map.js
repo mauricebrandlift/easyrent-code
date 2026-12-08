@@ -9,7 +9,7 @@
  *   data-map-chips="on|off"             categorie-chips tonen (standaard on)
  *   data-map-filter="on|off"            lijst filteren op kaartgebied (standaard off)
  *   data-map-fuzz="100"                 toon woningen ~N meter verschoven (vast per adres)
- *   data-map-marge-km="5"               max uitzoomen: Paramaribo + N km rond buitenste punt
+ *   data-map-marge-km="15"              max uitzoomen/schuiven: Paramaribo (en buitenste woning) + N km, standaard 15
  *   data-map-split="1280"               vanaf deze breedte staat de kaart naast de lijst
  *   data-map-count="[selector]"         element(en) waarin het aantal zichtbare woningen komt
  *   data-map-sub=".selector"            element in het item met de subtitel (wijk/district)
@@ -176,7 +176,7 @@
       var it0 = W.querySelector('[data-map-item]');
       if (!it0 || num(it0.getAttribute('data-lat')) === null || num(it0.getAttribute('data-lng')) === null) { W.style.display = 'none'; return; }
     }
-    var FILTER = A('filter', 'off') === 'on' && !CIRKEL, FUZZ = num(A('fuzz', 0)) || 0, MARGE = num(A('marge-km', 5)) || 5;
+    var FILTER = A('filter', 'off') === 'on' && !CIRKEL, FUZZ = num(A('fuzz', 0)) || 0, MARGE = num(A('marge-km', 15)) || 15;
     var SPLIT = num(A('split', 992)) || 992, COUNT = A('count', ''), SUBSEL = A('sub', '');
     var closeLabel = closeBtn ? closeBtn.textContent : '', expandLabel = expandBtn ? expandBtn.textContent : '';
     var toggleLabels = toggles.map(function (t) { return t.textContent; });
