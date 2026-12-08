@@ -153,6 +153,11 @@
     var A = function (n, d) { var v = W.getAttribute('data-map-' + n); return v == null || v === '' ? d : v; };
     var mode = A('prijs', 'auto'), poiDefault = A('poi', 'none'), CHIPS = A('chips', 'on') !== 'off';
     var CIRKEL = num(A('cirkel', 0)) || 0;
+    // Detailpagina zonder coördinaten: hele kaartblok verbergen in plaats van een lege kaart.
+    if (CIRKEL) {
+      var it0 = W.querySelector('[data-map-item]');
+      if (!it0 || num(it0.getAttribute('data-lat')) === null || num(it0.getAttribute('data-lng')) === null) { W.style.display = 'none'; return; }
+    }
     var FILTER = A('filter', 'off') === 'on' && !CIRKEL, FUZZ = num(A('fuzz', 0)) || 0, MARGE = num(A('marge-km', 5)) || 5;
     var SPLIT = num(A('split', 992)) || 992, COUNT = A('count', ''), SUBSEL = A('sub', '');
     var closeLabel = closeBtn ? closeBtn.textContent : '', expandLabel = expandBtn ? expandBtn.textContent : '';
