@@ -77,7 +77,8 @@
     '.kt-near-label{margin-right:6px}',
     '.kt-ic{position:relative;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;color:#5b6f69;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .15s,color .15s}',
     '.kt-ic svg{width:18px;height:18px}.kt-ic:hover{background:#eef6f2;color:#102722}',
-    '.kt-ic.is-on,.kt-ic.is-on:hover{background:#102722;color:#fff}',
+    /* aan: zachte groentint, net iets donkerder dan hover (#eef6f2), met een dun randje voor contrast */
+    '.kt-ic.is-on,.kt-ic.is-on:hover{background:#d6e8e0;color:#102722;box-shadow:inset 0 0 0 1px #b9d4c9}',
     '.kt-tip{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#102722;color:#fff;font:600 12px/1 Poppins,sans-serif;padding:7px 9px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s;z-index:2}',
     '.kt-tip:before{content:"";position:absolute;left:50%;top:-4px;width:8px;height:8px;background:inherit;transform:translateX(-50%) rotate(45deg)}',
     '@media (hover:hover){.kt-ic:hover .kt-tip{opacity:1}}.kt-ic:focus-visible .kt-tip,.kt-ic.show-tip .kt-tip{opacity:1}',
