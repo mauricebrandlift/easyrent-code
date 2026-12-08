@@ -13,6 +13,8 @@
  *   data-map-split="1280"               vanaf deze breedte staat de kaart naast de lijst
  *   data-map-count="[selector]"         element(en) waarin het aantal zichtbare woningen komt
  *   data-map-sub=".selector"            element in het item met de subtitel (wijk/district)
+ *   data-map-cirkel="400"               detailpagina: geen prijspin maar een cirkel van N meter
+ *                                       rond de (verschoven) plek, met huisje in het midden
  *
  * Elementen binnen de wrapper
  *   [data-map="panel"]    kaartpaneel          [data-map="canvas"]  kaart zelf
@@ -75,6 +77,8 @@
     '[data-map="panel"] .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2716%27 height=%2716%27 fill=%27none%27 stroke=%27%23102722%27 stroke-width=%271.8%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M8 3v10M3 8h10%27/%3E%3C/svg%3E")!important;background-size:16px}',
     '[data-map="panel"] .maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2716%27 height=%2716%27 fill=%27none%27 stroke=%27%23102722%27 stroke-width=%271.8%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M3 8h10%27/%3E%3C/svg%3E")!important;background-size:16px}',
     '[data-map="expand"] svg{display:block;width:18px;height:18px}',
+    '[data-map="wrapper"].kt-noexp .maplibregl-ctrl-top-right{top:0}',
+    '.kt-home{width:44px;height:44px;border-radius:50%;background:#215f51;color:#fff;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 3px 10px rgba(16,39,34,.3)}.kt-home svg{width:20px;height:20px}',
     '.kt-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;font:400 14px/1.4 "Open Sans",sans-serif;color:#215f51}',
     '.kt-filter-bar b{font:600 14px Poppins,sans-serif;color:#102722}',
     '.kt-filter-bar button,.kt-filter-empty button{background:none;border:0;padding:0;color:#2979ff;font:600 14px Poppins,sans-serif;cursor:pointer;text-decoration:underline}',
@@ -148,7 +152,8 @@
     var closeBtn = W.querySelector('[data-map="close"]'), expandBtn = W.querySelector('[data-map="expand"]');
     var A = function (n, d) { var v = W.getAttribute('data-map-' + n); return v == null || v === '' ? d : v; };
     var mode = A('prijs', 'auto'), poiDefault = A('poi', 'none'), CHIPS = A('chips', 'on') !== 'off';
-    var FILTER = A('filter', 'off') === 'on', FUZZ = num(A('fuzz', 0)) || 0, MARGE = num(A('marge-km', 5)) || 5;
+    var CIRKEL = num(A('cirkel', 0)) || 0;
+    var FILTER = A('filter', 'off') === 'on' && !CIRKEL, FUZZ = num(A('fuzz', 0)) || 0, MARGE = num(A('marge-km', 5)) || 5;
     var SPLIT = num(A('split', 992)) || 992, COUNT = A('count', ''), SUBSEL = A('sub', '');
     var closeLabel = closeBtn ? closeBtn.textContent : '', expandLabel = expandBtn ? expandBtn.textContent : '';
     var toggleLabels = toggles.map(function (t) { return t.textContent; });
@@ -174,7 +179,7 @@
         else if (mode === 'nacht') { if (n) { price = n; label = eur(n); } }
         else { if (n) { price = n; label = eur(n); } else if (m) { price = m; label = eur(m) + '/mnd'; monthly = true; } }
         var lat = num(el.getAttribute('data-lat')), lng = num(el.getAttribute('data-lng'));
-        if (lat === null || lng === null || !label || hiddenByOthers(el)) return null;
+        if (lat === null || lng === null || (!label && !CIRKEL) || hiddenByOthers(el)) return null;
         var p = fuzz(lat, lng, FUZZ);
         return { el: el, id: el.getAttribute('data-id') || ('i' + Math.random()), lat: p[0], lng: p[1], price: price, label: label, monthly: monthly };
       }).filter(Boolean);
@@ -325,7 +330,7 @@
         el.addEventListener('click', function (e) { e.stopPropagation(); show(poiHtml(p), [p.lng, p.lat]); });
         markers.push(mk);
       });
-      if (!on.woningen) { spreadKey = null; return; }
+      if (!on.woningen || CIRKEL) { spreadKey = null; return; }
       // Alleen woningen op exact dezelfde (verschoven) plek worden samen één label; de rest mag overlappen.
       var groups = {}, order = [];
       data.forEach(function (d) {
@@ -371,7 +376,7 @@
     function buildChips() {
       if (!chipsEl) return; chipsEl.innerHTML = '';
       if (!CHIPS || !pois.length) { placeToggle(); return; }
-      var counts = { woningen: data.length };
+      var counts = CIRKEL ? {} : { woningen: data.length };
       pois.forEach(function (p) { counts[p.cat] = (counts[p.cat] || 0) + 1; });
       Object.keys(CATS).forEach(function (k) {
         if (!counts[k]) return;
@@ -434,6 +439,10 @@
     }
 
     function fit() {
+      if (CIRKEL) {
+        if (data[0]) map.jumpTo({ center: [data[0].lng, data[0].lat], zoom: CIRKEL > 600 ? 14 : 14.8 });
+        return;
+      }
       var pts = []; if (on.woningen) data.forEach(function (d) { pts.push([d.lng, d.lat]); });
       if (!pts.length) pois.forEach(function (p) { if (on[p.cat]) pts.push([p.lng, p.lat]); });
       if (!pts.length) return;
@@ -459,13 +468,35 @@
         data = readItems(); pois = readPois();
         on.woningen = true;
         Object.keys(CATS).forEach(function (k) { if (k !== 'woningen') on[k] = (poiDefault === 'all'); });
-        map = new maplibregl.Map({ container: canvas, style: STYLE, center: [-55.17, 5.83], zoom: 12, maxBounds: limitBounds(), attributionControl: { compact: true } });
+        map = new maplibregl.Map({
+          container: canvas, style: STYLE, center: [-55.17, 5.83], zoom: 12, maxBounds: limitBounds(), attributionControl: { compact: true },
+          // detailpagina: niet per ongeluk de kaart verschuiven tijdens het scrollen
+          cooperativeGestures: !!CIRKEL,
+          locale: {
+            'CooperativeGesturesHandler.WindowsHelpText': 'Gebruik Ctrl + scrollen om in te zoomen',
+            'CooperativeGesturesHandler.MacHelpText': 'Gebruik \u2318 + scrollen om in te zoomen',
+            'CooperativeGesturesHandler.MobileHelpText': 'Gebruik twee vingers om de kaart te verschuiven'
+          }
+        });
         W.ktMap = map; window.ktMap = window.ktMap || map;
         map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-        map.on('load', function () { brandStyle(); buildChips(); buildFilterUi(); fit(); render(); captureBounds(); map.on('moveend', captureBounds); });
+        map.on('load', function () { brandStyle(); if (CIRKEL) drawCircle(); buildChips(); buildFilterUi(); fit(); render(); captureBounds(); map.on('moveend', captureBounds); });
         map.on('zoomend', render);
         map.on('click', function () { closeAll(); if (spreadKey) { spreadKey = null; hoverSpread = false; render(); } });
       });
+    }
+
+    // ---------- detailpagina: cirkel 'ongeveer hier' ----------
+    function drawCircle() {
+      var d = data[0]; if (!d) return;
+      var pts = [], R = CIRKEL / 1000, dLat = R / 111.32, dLng = R / (111.32 * Math.cos(d.lat * Math.PI / 180));
+      for (var i = 0; i <= 64; i++) { var a = i / 64 * 2 * Math.PI; pts.push([d.lng + dLng * Math.cos(a), d.lat + dLat * Math.sin(a)]); }
+      map.addSource('kt-cirkel', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] } } });
+      map.addLayer({ id: 'kt-cirkel-fill', type: 'fill', source: 'kt-cirkel', paint: { 'fill-color': '#215f51', 'fill-opacity': 0.14 } });
+      map.addLayer({ id: 'kt-cirkel-line', type: 'line', source: 'kt-cirkel', paint: { 'line-color': '#215f51', 'line-width': 2, 'line-opacity': 0.7 } });
+      var el = document.createElement('div'); el.className = 'kt-home'; el.title = 'Ongeveer hier';
+      el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>';
+      new maplibregl.Marker({ element: el }).setLngLat([d.lng, d.lat]).addTo(map);
     }
 
     // ---------- standen: lijst, kaartstand (desktop/tablet), schermvullend (mobiel) ----------
@@ -488,6 +519,7 @@
       expandBtn.setAttribute('aria-label', t); expandBtn.setAttribute('title', t); expandBtn.setAttribute('role', 'button');
     }
     setExpandIcon();
+    if (!expandBtn) W.classList.add('kt-noexp');
     if (expandBtn) expandBtn.addEventListener('click', function (e) { e.preventDefault(); setMapMode(!mapMode); });
     toggles.forEach(function (t) {
       t.addEventListener('click', function (e) {
