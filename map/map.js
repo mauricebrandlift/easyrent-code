@@ -141,6 +141,8 @@
     var map = null, markers = [], pinRefs = [], groupOf = {}, data = [], pois = [], on = {}, activeId = null;
     var popup = null, sheet = null, loading = false, spreadKey = null, hoverSpread = false;
     var filterOn = true, fBounds = null, fBar = null, fEmpty = null, fToggle = null, mapMode = false;
+    // Het lijstfilter gaat pas werken als de bezoeker zelf de kaart beweegt (slepen, zoomen, cluster).
+    var userMoved = false;
 
     function isMobile() { return mq('(max-width: 767px)'); }
     function isOverlay() { return mq('(max-width: 991px)'); }
@@ -305,7 +307,7 @@
           e.stopPropagation();
           if (g.length === 1) openWoning(g[0]);
           else if (spreadable) { closeAll(); spreadKey = key; hoverSpread = false; render(); }
-          else { var b = new maplibregl.LngLatBounds(); g.forEach(function (d) { b.extend([d.lng, d.lat]); }); map.fitBounds(b, { padding: 90, maxZoom: SPREAD_ZOOM }); }
+          else { var b = new maplibregl.LngLatBounds(); g.forEach(function (d) { b.extend([d.lng, d.lat]); }); userMoved = true; map.fitBounds(b, { padding: 90, maxZoom: SPREAD_ZOOM }); }
         });
         el.addEventListener('mouseenter', function () { hoverCard(g, true); });
         el.addEventListener('mouseleave', function () { hoverCard(g, false); });
@@ -350,21 +352,23 @@
       fToggle.addEventListener('click', function (e) { e.stopPropagation(); });
       panel.appendChild(fToggle); placeToggle();
     }
-    function captureBounds() {
+    function captureBounds(e) {
       if (!FILTER) return;
-      if (!filterEnabled()) fBounds = null;
+      if (e && e.originalEvent) userMoved = true;
+      if (!filterEnabled() || !userMoved) fBounds = null;
       else if (mapVisible()) fBounds = map.getBounds();
       applyFilter();
     }
-    function showAll() { closeAll(); fBounds = null; if (mapVisible()) fit(); applyFilter(); }
+    function showAll() { closeAll(); userMoved = false; fBounds = null; if (mapVisible()) fit(); applyFilter(); }
     function applyFilter() {
       var act = FILTER && !!fBounds && filterEnabled(), shown = 0, total = 0;
       items().forEach(function (el) {
         if (hiddenByOthers(el)) { el.classList.remove('kt-map-out'); return; }
-        total++;
-        var la = num(el.getAttribute('data-lat')), ln = num(el.getAttribute('data-lng')), vis = true;
-        // Woningen zonder coördinaten staan niet op de kaart en blijven dus altijd in de lijst.
-        if (act && la !== null && ln !== null) { var p = fuzz(la, ln, FUZZ); vis = fBounds.contains([p[1], p[0]]); }
+        var la = num(el.getAttribute('data-lat')), ln = num(el.getAttribute('data-lng')), vis = true, hasPos = la !== null && ln !== null;
+        // total telt alleen woningen die op de kaart kunnen staan; zonder filter telt alles mee.
+        if (hasPos || !act) total++;
+        // Kaartfilter actief: alleen woningen binnen het kaartbeeld. Zonder coördinaten vallen ze dan weg.
+        if (act) { if (!hasPos) vis = false; else { var p = fuzz(la, ln, FUZZ); vis = fBounds.contains([p[1], p[0]]); } }
         if (vis) shown++;
         el.classList.toggle('kt-map-out', !vis);
         if (!vis) el.classList.remove('kt-is-active');
@@ -388,7 +392,7 @@
     }
     function refresh(doFit) {
       data = readItems();
-      if (map && map.loaded()) { if (doFit) fit(); render(); buildChips(); captureBounds(); }
+      if (map && map.loaded()) { if (doFit && !userMoved) fit(); render(); buildChips(); captureBounds(); }
       else applyFilter();
     }
 
