@@ -62,6 +62,7 @@
     '.kt-filter-toggle{position:absolute;left:12px;top:56px;z-index:4;display:flex;align-items:center;gap:8px;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:8px 12px;font:600 13px/1 Poppins,sans-serif;box-shadow:0 2px 6px rgba(16,39,34,.12);cursor:pointer;white-space:nowrap;user-select:none}',
     '.kt-filter-toggle input{margin:0;width:15px;height:15px;accent-color:#215f51;cursor:pointer}',
     '.kt-map-out{display:none!important}',
+    '[data-map="panel"]{position:relative}[data-map="panel"] [data-map="canvas"]{width:100%;height:100%}',
     '.kt-filter-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;font:400 14px/1.4 "Open Sans",sans-serif;color:#215f51}',
     '.kt-filter-bar b{font:600 14px Poppins,sans-serif;color:#102722}',
     '.kt-filter-bar button,.kt-filter-empty button{background:none;border:0;padding:0;color:#2979ff;font:600 14px Poppins,sans-serif;cursor:pointer;text-decoration:underline}',
@@ -151,13 +152,14 @@
       return items().map(function (el) {
         var n = num(el.getAttribute('data-prijs-nacht')), m = num(el.getAttribute('data-prijs-maand'));
         var price = null, label = '';
-        if (mode === 'maand') { if (m) { price = m; label = eur(m) + '/mnd'; } }
+        var monthly = false;
+        if (mode === 'maand') { if (m) { price = m; label = eur(m); monthly = true; } }
         else if (mode === 'nacht') { if (n) { price = n; label = eur(n); } }
-        else { if (n) { price = n; label = eur(n); } else if (m) { price = m; label = eur(m) + '/mnd'; } }
+        else { if (n) { price = n; label = eur(n); } else if (m) { price = m; label = eur(m) + '/mnd'; monthly = true; } }
         var lat = num(el.getAttribute('data-lat')), lng = num(el.getAttribute('data-lng'));
         if (lat === null || lng === null || !label || hiddenByOthers(el)) return null;
         var p = fuzz(lat, lng, FUZZ);
-        return { el: el, id: el.getAttribute('data-id') || ('i' + Math.random()), lat: p[0], lng: p[1], price: price, label: label };
+        return { el: el, id: el.getAttribute('data-id') || ('i' + Math.random()), lat: p[0], lng: p[1], price: price, label: label, monthly: monthly };
       }).filter(Boolean);
     }
     function readPois() {
@@ -196,7 +198,7 @@
       if (!url) { var a = el.querySelector('a[href]'); url = a ? a.getAttribute('href') : ''; }
       if (!sub && SUBSEL) { var s = el.querySelector(SUBSEL); sub = s ? s.textContent.trim() : ''; }
       var naam = el.getAttribute('data-naam') || '';
-      var pr = d.label.indexOf('/mnd') > -1 ? 'per maand' : 'per nacht';
+      var pr = d.monthly ? 'per maand' : 'per nacht';
       return '<a class="kt-card" href="' + esc(url) + '">' +
         (img ? '<img class="kt-card-img" src="' + esc(img) + '" alt="' + esc(naam) + '">' : '') +
         '<div class="kt-card-body">' + (sub ? '<div class="kt-card-sub">' + esc(sub) + '</div>' : '') +
@@ -282,7 +284,7 @@
       var clusters = [];
       data.forEach(function (d) {
         var pt = map.project([d.lng, d.lat]), hit = null;
-        for (var i = 0; i < clusters.length; i++) { var c = clusters[i]; if (Math.abs(c.x - pt.x) < CLUSTER_PX && Math.abs(c.y - pt.y) < CLUSTER_PX / 1.6) { hit = c; break; } }
+        for (var i = 0; i < clusters.length; i++) { var c = clusters[i]; if (Math.abs(c.x - pt.x) < CLUSTER_PX * 1.5 && Math.abs(c.y - pt.y) < CLUSTER_PX / 1.6) { hit = c; break; } }
         if (hit) hit.items.push(d); else clusters.push({ x: pt.x, y: pt.y, items: [d] });
       });
       var keys = {};
@@ -361,7 +363,8 @@
         if (hiddenByOthers(el)) { el.classList.remove('kt-map-out'); return; }
         total++;
         var la = num(el.getAttribute('data-lat')), ln = num(el.getAttribute('data-lng')), vis = true;
-        if (act) { var p = (la === null || ln === null) ? null : fuzz(la, ln, FUZZ); vis = !!p && fBounds.contains([p[1], p[0]]); }
+        // Woningen zonder coördinaten staan niet op de kaart en blijven dus altijd in de lijst.
+        if (act && la !== null && ln !== null) { var p = fuzz(la, ln, FUZZ); vis = fBounds.contains([p[1], p[0]]); }
         if (vis) shown++;
         el.classList.toggle('kt-map-out', !vis);
         if (!vis) el.classList.remove('kt-is-active');
