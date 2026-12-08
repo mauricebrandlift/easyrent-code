@@ -34,15 +34,25 @@
   var STYLE = 'https://tiles.openfreemap.org/styles/positron';
   var LIB = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
   var PARAMARIBO = [[-55.27, 5.75], [-55.10, 5.89]];
+  // Lijniconen (24x24, stroke = currentColor) voor voorzieningen: in de 'In de buurt'-pil en op de kaart.
+  var ICONS = {
+    ziekenhuis: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+    supermarkt: '<circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/><path d="M2 3h3l2.6 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2"/>',
+    mall: '<path d="M5 8h14l-1.2 12.2H6.2z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/>',
+    apotheek: '<rect x="2.5" y="8.5" width="19" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="m8.5 8.5 7 7"/>',
+    bezienswaardigheid: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+    bank: '<path d="M3 10 12 4l9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20.5h18"/>',
+    tankstation: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M4 10h10"/><path d="M14 8h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3"/>'
+  };
+  function svgIcon(k) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[k] + '</svg>'; }
   var CATS = {
-    woningen: { label: 'Woningen', one: 'Woning', color: '#2979ff', icon: '🏠' },
-    ziekenhuis: { label: 'Ziekenhuizen', one: 'Ziekenhuis', color: '#e53935', icon: '🏥' },
-    supermarkt: { label: 'Supermarkten', one: 'Supermarkt', color: '#388e3c', icon: '🛒' },
-    mall: { label: 'Malls', one: 'Mall', color: '#8e44ad', icon: '🛍️' },
-    apotheek: { label: 'Apotheken', one: 'Apotheek', color: '#00897b', icon: '💊' },
-    bezienswaardigheid: { label: 'Bezienswaardigheden', one: 'Bezienswaardigheid', color: '#f59e0b', icon: '📍' },
-    bank: { label: 'Banken', one: 'Bank', color: '#455a64', icon: '🏦' },
-    tankstation: { label: 'Tankstations', one: 'Tankstation', color: '#6d4c41', icon: '⛽' }
+    ziekenhuis: { label: 'Ziekenhuizen', one: 'Ziekenhuis', color: '#d84339' },
+    supermarkt: { label: 'Supermarkten', one: 'Supermarkt', color: '#2e8b57' },
+    mall: { label: 'Winkelcentra', one: 'Winkelcentrum', color: '#7e57c2' },
+    apotheek: { label: 'Apotheken', one: 'Apotheek', color: '#00897b' },
+    bezienswaardigheid: { label: 'Bezienswaardigheden', one: 'Bezienswaardigheid', color: '#e08a00' },
+    bank: { label: 'Banken', one: 'Bank', color: '#455a64' },
+    tankstation: { label: 'Tankstations', one: 'Tankstation', color: '#6d4c41' }
   };
 
   var CSS = [
@@ -59,11 +69,17 @@
     '.kt-spider line{stroke:#215f51;stroke-width:1.5;stroke-opacity:.55}',
     '.kt-spider-dot{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:#215f51;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}',
     '.kt-spider-item{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 4px));transition:left .18s ease,top .18s ease}',
-    '.kt-poi{width:30px;height:30px;border-radius:50%;background:#fff;border:2px solid var(--c);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;box-shadow:0 2px 6px rgba(16,39,34,.25);cursor:pointer;transition:transform .15s}.kt-poi:hover{transform:scale(1.15)}',
+    '.kt-poi{width:32px;height:32px;border-radius:50%;background:#fff;color:var(--c);border:2px solid var(--c);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(16,39,34,.25);cursor:pointer;transition:transform .15s}.kt-poi:hover{transform:scale(1.15)}.kt-poi svg{width:17px;height:17px}',
     '[data-map="chips"]{position:absolute;top:12px;left:12px;right:52px;z-index:4;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}',
-    '.kt-chip{pointer-events:auto;font:600 13px/1 Poppins,sans-serif;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:8px 12px;display:inline-flex;gap:7px;align-items:center;cursor:pointer;box-shadow:0 2px 6px rgba(16,39,34,.12)}',
-    '.kt-chip i{width:9px;height:9px;border-radius:50%;background:var(--c);display:block}.kt-chip span{opacity:.6;font-weight:500}',
-    '.kt-chip.is-on{background:#102722;color:#fff;border-color:#102722}.kt-chip.is-on span{opacity:.75}',
+    /* 'In de buurt:' pil met icoonknoppen; label verschijnt direct bij hover (desktop) of kort na tikken (mobiel) */
+    '.kt-near{pointer-events:auto;display:inline-flex;align-items:center;gap:2px;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:4px 5px 4px 14px;box-shadow:0 2px 6px rgba(16,39,34,.12);font:600 13px/1 Poppins,sans-serif;white-space:nowrap}',
+    '.kt-near-label{margin-right:6px}',
+    '.kt-ic{position:relative;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;color:#5b6f69;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .15s,color .15s}',
+    '.kt-ic svg{width:18px;height:18px}.kt-ic:hover{background:#eef6f2;color:#102722}',
+    '.kt-ic.is-on,.kt-ic.is-on:hover{background:var(--c);color:#fff}',
+    '.kt-tip{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#102722;color:#fff;font:600 12px/1 Poppins,sans-serif;padding:7px 9px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s;z-index:2}',
+    '.kt-tip:before{content:"";position:absolute;left:50%;top:-4px;width:8px;height:8px;background:inherit;transform:translateX(-50%) rotate(45deg)}',
+    '@media (hover:hover){.kt-ic:hover .kt-tip{opacity:1}}.kt-ic:focus-visible .kt-tip,.kt-ic.show-tip .kt-tip{opacity:1}',
     '.kt-filter-toggle{position:absolute;left:12px;top:56px;z-index:4;display:flex;align-items:center;gap:8px;background:#fff;color:#102722;border:1px solid #e2ece8;border-radius:999px;padding:8px 12px;font:600 13px/1 Poppins,sans-serif;box-shadow:0 2px 6px rgba(16,39,34,.12);cursor:pointer;white-space:nowrap;user-select:none}',
     '.kt-filter-toggle input{margin:0;width:15px;height:15px;accent-color:#215f51;cursor:pointer}',
     '.kt-map-out{display:none!important}',
@@ -97,7 +113,7 @@
     '.kt-card-btn{background:#2979ff;color:#fff;border-radius:999px;padding:7px 12px;font:600 12px Poppins,sans-serif;white-space:nowrap}',
     '.kt-info{padding:14px 40px 14px 14px;min-width:220px;color:#215f51;font-size:14px}',
     '.kt-info b{display:block;font:600 15px/1.3 Poppins,sans-serif;color:#102722;margin:2px 0 4px}',
-    '.kt-info small{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}',
+    '.kt-info small{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}.kt-info small svg{width:15px;height:15px}',
     '[data-map-item].kt-is-active>*{outline:2px solid #2979ff;outline-offset:-2px;border-radius:16px}',
     '.kt-sheet{position:absolute;left:10px;right:10px;bottom:80px;z-index:6;background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(16,39,34,.28);overflow:hidden;transform:translateY(140%);transition:transform .25s ease}',
     '.kt-sheet.is-show{transform:none}.kt-sheet .kt-card{width:auto}',
@@ -109,7 +125,7 @@
     '@media (max-width:991px){[data-map="panel"].is-open{display:block!important;position:fixed!important;inset:0;width:auto!important;height:100vh!important;height:100dvh!important;z-index:9998;border-radius:0!important;max-width:none!important}body.kt-map-open{overflow:hidden}body.kt-map-open [data-map="toggle"]{display:none!important}.kt-filter-toggle{display:none!important}}',
     /* mobiel: zwevende kaartknop, alleen zichtbaar zolang de woningenlijst in beeld is */
     '@media (max-width:767px){[data-map="toggle"]{transition:opacity .2s}[data-map="toggle"].kt-float-hide{opacity:0;pointer-events:none}[data-map="toggle"]:before{content:"";width:16px;height:16px;flex:0 0 16px;background:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23ffffff%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14%27/%3E%3C/svg%3E") center/16px no-repeat}.kt-sheet .kt-card-img{height:170px}}',
-    '@media (max-width:767px){[data-map="chips"]{flex-wrap:nowrap;overflow-x:auto;right:12px;scrollbar-width:none}.kt-chip{flex:0 0 auto}[data-map="panel"] .maplibregl-ctrl-top-right{display:none}.kt-spider .kt-pin{padding:9px 13px}}'
+    '@media (max-width:767px){[data-map="chips"]{right:12px}[data-map="panel"] .maplibregl-ctrl-top-right{display:none}.kt-spider .kt-pin{padding:9px 13px}}'
   ].join('\n');
 
   // ---------- helpers ----------
@@ -247,7 +263,7 @@
     }
     function poiHtml(p) {
       var c = CATS[p.cat];
-      return '<div class="kt-info"><small style="color:' + c.color + '">' + c.icon + ' ' + esc(c.one) + '</small><b>' + esc(p.naam) + '</b>' + esc(p.tekst || '') + '</div>';
+      return '<div class="kt-info"><small style="color:' + c.color + '">' + svgIcon(p.cat) + esc(c.one) + '</small><b>' + esc(p.naam) + '</b>' + esc(p.tekst || '') + '</div>';
     }
     function closeAll() { if (popup) { popup.remove(); popup = null; } if (sheet) sheet.classList.remove('is-show'); }
     function show(html, lngLat) {
@@ -330,7 +346,7 @@
       pois.forEach(function (p) {
         if (!on[p.cat]) return;
         var el = document.createElement('div'), ic = document.createElement('div');
-        ic.className = 'kt-poi'; ic.style.setProperty('--c', CATS[p.cat].color); ic.textContent = CATS[p.cat].icon; ic.title = p.naam; el.appendChild(ic);
+        ic.className = 'kt-poi'; ic.style.setProperty('--c', CATS[p.cat].color); ic.innerHTML = svgIcon(p.cat); ic.title = p.naam; el.appendChild(ic);
         var mk = new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map);
         el.addEventListener('click', function (e) { e.stopPropagation(); show(poiHtml(p), [p.lng, p.lat]); });
         markers.push(mk);
@@ -381,17 +397,35 @@
     function buildChips() {
       if (!chipsEl) return; chipsEl.innerHTML = '';
       if (!CHIPS || !pois.length) { placeToggle(); return; }
-      var counts = CIRKEL ? {} : { woningen: data.length };
+      // Woningen staan altijd aan; alleen voorzieningen zijn te wisselen.
+      var counts = {};
       pois.forEach(function (p) { counts[p.cat] = (counts[p.cat] || 0) + 1; });
+      var pill = document.createElement('div'); pill.className = 'kt-near';
+      pill.innerHTML = '<span class="kt-near-label">In de buurt:</span>';
       Object.keys(CATS).forEach(function (k) {
         if (!counts[k]) return;
-        var b = document.createElement('button'); b.type = 'button'; b.className = 'kt-chip' + (on[k] ? ' is-on' : ''); b.style.setProperty('--c', CATS[k].color);
-        b.innerHTML = '<i></i>' + CATS[k].label + ' <span>' + counts[k] + '</span>';
-        b.addEventListener('click', function () { on[k] = !on[k]; b.classList.toggle('is-on', on[k]); closeAll(); render(); captureBounds(); });
-        chipsEl.appendChild(b);
+        var name = CATS[k].label + ' (' + counts[k] + ')';
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'kt-ic' + (on[k] ? ' is-on' : '');
+        b.style.setProperty('--c', CATS[k].color);
+        b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', on[k] ? 'true' : 'false');
+        b.innerHTML = svgIcon(k) + '<span class="kt-tip">' + esc(name) + '</span>';
+        var tip = b.querySelector('.kt-tip'), tt = null, touch = false;
+        b.addEventListener('pointerdown', function (e) { touch = e.pointerType !== 'mouse'; });
+        b.addEventListener('click', function () {
+          on[k] = !on[k]; b.classList.toggle('is-on', on[k]); b.setAttribute('aria-pressed', on[k] ? 'true' : 'false');
+          closeAll(); render(); captureBounds();
+          if (touch) { // geen hover op touch: label kort tonen met de nieuwe stand
+            tip.textContent = CATS[k].label + (on[k] ? ' aan' : ' uit');
+            b.classList.add('show-tip'); clearTimeout(tt);
+            tt = setTimeout(function () { b.classList.remove('show-tip'); tip.textContent = name; }, 1500);
+          }
+        });
+        pill.appendChild(b);
       });
+      chipsEl.appendChild(pill);
       placeToggle();
     }
+
 
     // ---------- lijstfilter op kaartgebied ----------
     function filterEnabled() { return FILTER && on.woningen && (filterOn || isOverlay()); }
